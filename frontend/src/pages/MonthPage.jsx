@@ -7,19 +7,19 @@ import ExpenseForm from '../components/ExpenseForm.jsx';
 
 const signClass = (n) => (n < 0 ? 'neg' : n > 0 ? 'pos' : '');
 
-function BalanceField({ label, value, onSave }) {
+function BalanceField({ label, value, onSave, hint, nonNegative = false }) {
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
   function commit() {
     const v = parseSigned(text);
-    if (v === null) return setText(String(value));
+    if (v === null || (nonNegative && v < 0)) return setText(String(value));
     if (v !== value) onSave(v).catch(() => setText(String(value))); // hibánál a régi érték áll vissza
   }
   return (
     <label className="card balance">
       <span className="muted">{label}</span>
       <input inputMode="numeric" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && e.target.blur()} />
-      <span className="hint">{formatMoney(value)}</span>
+      <span className="hint">{formatMoney(value)}{hint ? ` · ${hint}` : ''}</span>
     </label>
   );
 }
@@ -161,6 +161,7 @@ export default function MonthPage() {
         <BalanceField label="Számlán" value={data.month.accountBalance} onSave={(v) => patchBalance({ accountBalance: v })} />
         <BalanceField label="Megtakarítás" value={data.month.savingsBalance} onSave={(v) => patchBalance({ savingsBalance: v })} />
         <BalanceField label="Készpénz" value={data.month.cashBalance} onSave={(v) => patchBalance({ cashBalance: v })} />
+        <BalanceField label="Egyéb költségek" value={data.month.otherCosts ?? 0} nonNegative hint="a kiadás része" onSave={(v) => patchBalance({ otherCosts: v })} />
         <div className="card wide">
           <span className="muted">Összes pénz</span>
           <strong className={`big ${signClass(totalMoney)}`}>{formatMoney(totalMoney)}</strong>

@@ -128,6 +128,22 @@ describe('MonthPage', () => {
     await waitFor(() => expect(calls.find(([u, m]) => u === '/api/months/2026/4' && m === 'PATCH')?.[2]).toBe('{"cashBalance":45000}'));
   });
 
+  it('az egyéb költségek szerkeszthetők, negatív értéket nem küld el', async () => {
+    const calls = [];
+    vi.stubGlobal('fetch', vi.fn((url, opts = {}) => {
+      calls.push([url, opts.method, opts.body]);
+      return json(url === '/api/categories' ? cats : opts.method === 'PATCH' ? {} : detail(4, null));
+    }));
+    mount('/honap/2026/4');
+    const other = await screen.findByLabelText(/Egyéb költségek/);
+    fireEvent.change(other, { target: { value: '-5' } });
+    fireEvent.blur(other);
+    expect(calls.some(([, m]) => m === 'PATCH')).toBe(false);
+    fireEvent.change(other, { target: { value: '38000' } });
+    fireEvent.blur(other);
+    await waitFor(() => expect(calls.find(([u, m]) => u === '/api/months/2026/4' && m === 'PATCH')?.[2]).toBe('{"otherCosts":38000}'));
+  });
+
   it('negyedéves tétel felvétele: esedékességet küld, lejárat nélkül null lejárattal', async () => {
     const calls = [];
     vi.stubGlobal('fetch', vi.fn((url, opts = {}) => {

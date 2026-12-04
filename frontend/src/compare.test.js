@@ -20,6 +20,11 @@ describe('compareMonths', () => {
     expect(c.totals.find((t) => t.label === 'Készpénz')).toMatchObject({ a: 50, b: 80, diff: 30 });
     expect(c.totals.find((t) => t.label === 'Összes pénz')).toMatchObject({ a: 350, b: 380, diff: 30 });
   });
+  it('az egyéb költségek külön sorban szerepelnek (hiányzó érték 0)', () => {
+    const a = { ...m(0, 30, {}), summary: { ...m(0, 30, {}).summary, otherCosts: 10 } };
+    const b = m(0, 50, {});
+    expect(compareMonths(a, b, categories).totals.find((t) => t.label === 'Ebből egyéb költségek')).toMatchObject({ a: 10, b: 0, diff: -10 });
+  });
   it('kategóriák uniója, hiányzó érték 0, a legnagyobb eltérés elöl', () => {
     expect(r.categories.map((c) => [c.name, c.a, c.b, c.diff])).toEqual([
       ['Hitel', 400, 0, -400],

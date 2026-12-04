@@ -30,10 +30,10 @@ export function isCounted(expense, year, month) {
 const sum = (rows) => rows.reduce((s, r) => s + r.amount, 0);
 
 /** Egy hónap összesítése. Minden kiadás-összeg csak a beleszámító tételekből jön (nincs dupla számlálás). */
-export function summarize({ incomes, expenses, year, month }) {
+export function summarize({ incomes, expenses, year, month, otherCosts = 0 }) {
   const counted = expenses.filter((e) => isCounted(e, year, month));
   const totalIncome = sum(incomes);
-  const totalExpense = sum(counted);
+  const totalExpense = sum(counted) + otherCosts; // az egyéb költségek egyetlen összegként a kiadás részei
   const categoryTotals = {};
   for (const e of counted) categoryTotals[e.category_id] = (categoryTotals[e.category_id] ?? 0) + e.amount;
   return {
@@ -41,6 +41,7 @@ export function summarize({ incomes, expenses, year, month }) {
     fixedIncome: sum(incomes.filter((i) => i.type === 'fixed')),
     variableIncome: sum(incomes.filter((i) => i.type === 'variable')),
     totalExpense,
+    otherCosts,
     remaining: totalIncome - totalExpense,
     unpaid: sum(counted.filter((e) => !e.paid)),
     categoryTotals,
@@ -88,10 +89,10 @@ export function itemsToCopy({ incomes, expenses }, year, month) {
  * 12 hónapos előrejelzés az alaphónap (az aktuális hónap) tételeiből.
  * - kiindulópont: az alaphónap számlán + megtakarítás egyenlege összesen (az alaphónap már benne van)
  * - bevétel: az alaphónap fix bevételei + a változó bevételek átlaga
- * - kiadás: az alaphónap kiadásai közül az, ami az adott hónapban `isCounted` (a lejárat nélküli havi
+ * - kiadás: az egyéb költségek átlaga (utolsó N hónap) + az alaphónap kiadásai közül az, ami az adott hónapban `isCounted` (a lejárat nélküli havi
  *   mindig, a lejárttal a lejáratig, az éves csak az esedékes hónapban) – egyetlen szabály, nincs dupla számlálás
  */
-export function forecast({ incomes, expenses, startBalance, avgVariableIncome, year, month, threshold = 0, months = 12 }) {
+export function forecast({ incomes, expenses, startBalance, avgVariableIncome, avgOtherCosts = 0, year, month, threshold = 0, months = 12 }) {
   const fixedIncome = sum(incomes.filter((i) => i.type === 'fixed'));
   const income = fixedIncome + avgVariableIncome;
   const rows = [];
@@ -99,10 +100,10 @@ export function forecast({ incomes, expenses, startBalance, avgVariableIncome, y
   let cursor = { year, month };
   for (let k = 0; k < months; k++) {
     cursor = nextMonth(cursor.year, cursor.month);
-    const expense = sum(expenses.filter((e) => isCounted(e, cursor.year, cursor.month)));
+    const expense = sum(expenses.filter((e) => isCounted(e, cursor.year, cursor.month))) + avgOtherCosts;
     balance += income - expense;
     rows.push({ year: cursor.year, month: cursor.month, income, expense, change: income - expense, balance, belowThreshold: balance < threshold });
   }
   const first = rows.find((r) => r.belowThreshold);
-  return { startBalance, fixedIncome, avgVariableIncome, threshold, rows, firstBelow: first ? { year: first.year, month: first.month } : null };
+  return { startBalance, fixedIncome, avgVariableIncome, avgOtherCosts, threshold, rows, firstBelow: first ? { year: first.year, month: first.month } : null };
 }

@@ -20,6 +20,7 @@ export function compareMonths(a, b, categories) {
     totals: [
       row('Bevétel', a.summary.totalIncome, b.summary.totalIncome, true),
       row('Kiadás', a.summary.totalExpense, b.summary.totalExpense, false),
+      row('Ebből egyéb költségek', a.summary.otherCosts ?? 0, b.summary.otherCosts ?? 0, false),
       row('Fennmaradó', a.summary.remaining, b.summary.remaining, true),
       row('Számlán', a.month.accountBalance, b.month.accountBalance, true),
       row('Megtakarítás', a.month.savingsBalance, b.month.savingsBalance, true),

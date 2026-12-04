@@ -127,6 +127,24 @@ describe('kifizetve, egyenleg, validáció', () => {
     // az új hónap egyenlegei – a készpénzzel együtt – 0-ról indulnak és kézzel frissítendők
     expect((await newMonth(2026, 12)).body.month.cashBalance).toBe(0);
   });
+  it('az egyéb költségek szerkeszthetők, a kiadásba számítanak, az új hónap 0-ról indul, az előrejelzés átlagolja', async () => {
+    await newMonth(2026, 10);
+    await newMonth(2026, 11);
+    await api.post('/api/months/2026/11/incomes').send({ name: 'Fizu', amount: 500000, type: 'fixed' });
+    await api.patch('/api/months/2026/10').send({ otherCosts: 40000 });
+    const r = await api.patch('/api/months/2026/11').send({ otherCosts: 60000 });
+    expect(r.body.month.otherCosts).toBe(60000);
+    expect(r.body.summary).toMatchObject({ otherCosts: 60000, totalExpense: 60000, remaining: 440000, unpaid: 0 });
+    expect(r.body.average.otherCosts.average).toBe(50000);
+    expect((await api.get('/api/months')).body[0]).toMatchObject({ otherCosts: 60000, totalExpense: 60000 });
+    for (const bad of [-1, 1.5, 'x']) expect((await api.patch('/api/months/2026/11').send({ otherCosts: bad })).status).toBe(400);
+    expect((await api.patch('/api/months/2026/11').send({ cashBalance: 5 })).body.month.otherCosts).toBe(60000); // részleges PATCH nem nullázza
+    expect((await newMonth(2026, 12)).body.month.otherCosts).toBe(0);
+    await api.post('/api/months/2026/12/incomes').send({ name: 'Fizu', amount: 500000, type: 'fixed' });
+    const f = (await api.get('/api/forecast?year=2026&month=11')).body;
+    expect(f.avgOtherCosts).toBe(50000);
+    expect(f.rows[0]).toMatchObject({ expense: 50000 });
+  });
   it('nem egész vagy negatív összeget elutasít, éves tételhez esedékesség kell', async () => {
     await newMonth(2026, 11);
     const post = (b) => api.post('/api/months/2026/11/expenses').send(b);

@@ -65,6 +65,8 @@ export const MIGRATIONS = [
   ALTER TABLE expenses_new RENAME TO expenses;
   CREATE INDEX idx_expenses_month ON expenses(month_id);
   `,
+  // 4. migráció: havi „egyéb költségek” egyösszegű mező (a meglévő hónapok 0-ról indulnak)
+  `ALTER TABLE months ADD COLUMN other_costs INTEGER NOT NULL DEFAULT 0 CHECK (other_costs >= 0);`,
 ];
 
 /**

@@ -25,6 +25,10 @@ describe('summarize', () => {
     { id: 1, amount: 800000, type: 'fixed' },
     { id: 2, amount: 50000, type: 'variable' },
   ];
+  it('az egyéb költségek a kiadás és a fennmaradó részei, de nem a kategóriáké és nem a hátralévőé', () => {
+    const s = summarize({ incomes, expenses: [monthly({ id: 1, amount: 100000, category_id: 3 })], year: 2026, month: 11, otherCosts: 25000 });
+    expect(s).toMatchObject({ otherCosts: 25000, totalExpense: 125000, remaining: 725000, unpaid: 100000, categoryTotals: { 3: 100000 } });
+  });
   it('összegez, az éves tételt csak esedékességkor számolja, nincs dupla számlálás', () => {
     const expenses = [monthly({ id: 1, amount: 100000, category_id: 3, paid: 1 }), monthly({ id: 3, amount: 20000, category_id: 3 }), yearly({ id: 2, due_year: 2026, due_month: 11, category_id: 4 })];
     const s = summarize({ incomes, expenses, year: 2026, month: 11 });
@@ -92,6 +96,12 @@ import { forecast } from '../src/logic.js';
 describe('forecast', () => {
   const base = { year: 2026, month: 11, startBalance: 1000, avgVariableIncome: 50, threshold: 0 };
   const incomes = [{ type: 'fixed', amount: 800 }, { type: 'variable', amount: 999 }];
+
+  it('minden jövő hónapban levonja az egyéb költségek átlagát', () => {
+    const r = forecast({ ...base, incomes: [], avgVariableIncome: 0, avgOtherCosts: 700, expenses: [] });
+    expect(r.avgOtherCosts).toBe(700);
+    expect(r.rows[0]).toMatchObject({ expense: 700, change: -700, balance: 300 });
+  });
 
   it('12 hónap, a változó bevételnek csak az átlaga számít, a kezdőegyenleg után indul', () => {
     const r = forecast({ ...base, incomes, expenses: [monthly({ amount: 300 })] });

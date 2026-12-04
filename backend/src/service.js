@@ -113,16 +113,20 @@ export function createService(db) {
       .all();
   }
 
+  /** Hónaponkénti egyéb költségek az átlaghoz. */
+  const otherCostsHistory = () =>
+    db.prepare('SELECT year, month, other_costs AS value FROM months').all();
+
   function monthDetail(year, month) {
     const m = mustMonth(year, month);
     const incomes = incomesOf(m.id);
     const expenses = expensesOf(m.id);
-    const summary = summarize({ incomes, expenses, year, month });
+    const summary = summarize({ incomes, expenses, year, month, otherCosts: m.other_costs });
     const counted = new Set(summary.countedIds);
     const { avgN } = getSettings();
     const hist = incomeHistory();
     return {
-      month: { id: m.id, year, month, accountBalance: m.account_balance, savingsBalance: m.savings_balance, cashBalance: m.cash_balance },
+      month: { id: m.id, year, month, accountBalance: m.account_balance, savingsBalance: m.savings_balance, cashBalance: m.cash_balance, otherCosts: m.other_costs },
       incomes,
       expenses: expenses.map((e) => ({ ...e, paid: !!e.paid, counted: counted.has(e.id) })),
       summary,
@@ -130,22 +134,24 @@ export function createService(db) {
         n: avgN,
         total: averageLastN(hist.map((h) => ({ ...h, value: h.total })), year, month, avgN),
         variable: averageLastN(hist.map((h) => ({ ...h, value: h.variable })), year, month, avgN),
+        otherCosts: averageLastN(otherCostsHistory(), year, month, avgN),
       },
     };
   }
 
   function listMonths() {
     return db
-      .prepare('SELECT id, year, month, account_balance, savings_balance, cash_balance FROM months ORDER BY year DESC, month DESC')
+      .prepare('SELECT id, year, month, account_balance, savings_balance, cash_balance, other_costs FROM months ORDER BY year DESC, month DESC')
       .all()
       .map((m) => {
-        const s = summarize({ incomes: incomesOf(m.id), expenses: expensesOf(m.id), year: m.year, month: m.month });
+        const s = summarize({ incomes: incomesOf(m.id), expenses: expensesOf(m.id), year: m.year, month: m.month, otherCosts: m.other_costs });
         return {
           year: m.year,
           month: m.month,
           accountBalance: m.account_balance,
           savingsBalance: m.savings_balance,
           cashBalance: m.cash_balance,
+          otherCosts: m.other_costs,
           totalMoney: m.account_balance + m.savings_balance + m.cash_balance,
           totalIncome: s.totalIncome,
           totalExpense: s.totalExpense,
@@ -168,11 +174,13 @@ export function createService(db) {
     }
     const { avgN, forecastThreshold } = getSettings();
     const avg = averageLastN(incomeHistory().map((h) => ({ ...h, value: h.variable })), base.year, base.month, avgN);
+    const avgOther = averageLastN(otherCostsHistory(), base.year, base.month, avgN);
     const result = forecast({
       incomes: incomesOf(base.id),
       expenses: expensesOf(base.id),
       startBalance: base.account_balance + base.savings_balance + base.cash_balance, // számlán + megtakarítás + készpénz
       avgVariableIncome: avg.average,
+      avgOtherCosts: avgOther.average,
       year: base.year,
       month: base.month,
       threshold: forecastThreshold,
@@ -186,7 +194,7 @@ export function createService(db) {
   function stats() {
     const months = db.prepare('SELECT * FROM months ORDER BY year, month').all().map((m) => {
       const incomes = incomesOf(m.id);
-      const sm = summarize({ incomes, expenses: expensesOf(m.id), year: m.year, month: m.month });
+      const sm = summarize({ incomes, expenses: expensesOf(m.id), year: m.year, month: m.month, otherCosts: m.other_costs });
       return {
         year: m.year,
         month: m.month,
@@ -196,6 +204,7 @@ export function createService(db) {
         accountBalance: m.account_balance,
         savingsBalance: m.savings_balance,
         cashBalance: m.cash_balance,
+        otherCosts: m.other_costs,
         incomes: incomes.map((i) => ({ name: i.name, amount: i.amount })),
         categoryTotals: sm.categoryTotals,
       };
@@ -234,7 +243,9 @@ export function createService(db) {
     const sav = body.savingsBalance ?? m.savings_balance;
     const cash = body.cashBalance ?? m.cash_balance;
     if (!isInt(acc) || !isInt(sav) || !isInt(cash)) throw bad('Az egyenleg egész szám (Ft) legyen');
-    db.prepare('UPDATE months SET account_balance = ?, savings_balance = ?, cash_balance = ? WHERE id = ?').run(acc, sav, cash, m.id);
+    const other = body.otherCosts ?? m.other_costs;
+    if (!isInt(other) || other < 0) throw bad('otherCosts: nemnegatív egész szám (Ft) kell');
+    db.prepare('UPDATE months SET account_balance = ?, savings_balance = ?, cash_balance = ?, other_costs = ? WHERE id = ?').run(acc, sav, cash, other, m.id);
     return monthDetail(year, month);
   }
 
