@@ -214,6 +214,14 @@ describe('készpénz – export/import visszafelé kompatibilitás', () => {
     expect((await api.post('/api/import').send(old)).status).toBe(200);
     expect((await api.get('/api/months/2026/1')).body.month).toMatchObject({ accountBalance: 5, savingsBalance: 6, cashBalance: 0 });
   });
+  it('az egyéb költségek nélküli (régi) export betölthető 0-val, a rossz érték 400', async () => {
+    const mk = (extra) => ({ format: 'haztartasi-koltsegkovet', version: 1, categories: ['Lakás'], months: [{ year: 2026, month: 1, ...extra, incomes: [], expenses: [] }] });
+    expect((await api.post('/api/import').send(mk({}))).status).toBe(200);
+    expect((await api.get('/api/months/2026/1')).body.month.otherCosts).toBe(0);
+    for (const bad of [-1, 1.5, 'x']) expect((await api.post('/api/import').send(mk({ otherCosts: bad }))).status).toBe(400);
+    expect((await api.post('/api/import').send(mk({ otherCosts: 4200 }))).status).toBe(200);
+    expect((await api.get('/api/months/2026/1')).body.month.otherCosts).toBe(4200);
+  });
   it('nem egész készpénz az importban 400', async () => {
     const bad = { format: 'haztartasi-koltsegkovet', version: 1, categories: [], months: [{ year: 2026, month: 1, cashBalance: 1.5, incomes: [], expenses: [] }] };
     expect((await api.post('/api/import').send(bad)).status).toBe(400);

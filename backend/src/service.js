@@ -113,9 +113,9 @@ export function createService(db) {
       .all();
   }
 
-  /** Hónaponkénti egyéb költségek az átlaghoz. */
+  /** Hónaponkénti egyéb költségek az átlaghoz; a 0 értékű (még ki nem töltött) hónapok kimaradnak, hogy ne húzzák le az átlagot. */
   const otherCostsHistory = () =>
-    db.prepare('SELECT year, month, other_costs AS value FROM months').all();
+    db.prepare('SELECT year, month, other_costs AS value FROM months WHERE other_costs > 0').all();
 
   function monthDetail(year, month) {
     const m = mustMonth(year, month);

@@ -144,6 +144,8 @@ describe('kifizetve, egyenleg, validáció', () => {
     const f = (await api.get('/api/forecast?year=2026&month=11')).body;
     expect(f.avgOtherCosts).toBe(50000);
     expect(f.rows[0]).toMatchObject({ expense: 50000 });
+    // az új, még üres (0) hónap nem húzza le az átlagot
+    expect((await api.get('/api/forecast?year=2026&month=12')).body.avgOtherCosts).toBe(50000);
   });
   it('nem egész vagy negatív összeget elutasít, éves tételhez esedékesség kell', async () => {
     await newMonth(2026, 11);
