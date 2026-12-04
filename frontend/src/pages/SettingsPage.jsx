@@ -94,7 +94,7 @@ export default function SettingsPage() {
       <section>
         <h2>Számítások</h2>
         <form className="form card" onSubmit={saveSettings}>
-          <label>Bevétel-átlag: hány hónapot vegyen figyelembe (N)
+          <label>Átlag (változó bevétel, egyéb költségek): hány hónapot vegyen figyelembe (N)
             <input inputMode="numeric" value={avgN} onChange={(e) => setAvgN(e.target.value)} />
           </label>
           <label>Előrejelzés figyelmeztetési küszöbe (Ft)

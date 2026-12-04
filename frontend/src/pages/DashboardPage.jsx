@@ -53,6 +53,7 @@ export default function DashboardPage() {
         <div className="card"><span className="muted">Számlán</span><strong className={`big ${signClass(data.month.accountBalance)}`}>{formatMoney(data.month.accountBalance)}</strong></div>
         <div className="card"><span className="muted">Megtakarítás</span><strong className={`big ${signClass(data.month.savingsBalance)}`}>{formatMoney(data.month.savingsBalance)}</strong></div>
         <div className="card"><span className="muted">Készpénz</span><strong className={`big ${signClass(data.month.cashBalance)}`}>{formatMoney(data.month.cashBalance)}</strong></div>
+        <div className="card"><span className="muted">Egyéb költségek</span><strong className={`big ${(data.month.otherCosts ?? 0) > 0 ? 'neg' : ''}`}>{formatMoney(data.month.otherCosts ?? 0)}</strong><span className="hint">a kiadás része</span></div>
         <div className="card wide">
           <span className="muted">Összes pénz</span>
           <strong className={`big ${signClass(totalMoney)}`}>{formatMoney(totalMoney)}</strong>

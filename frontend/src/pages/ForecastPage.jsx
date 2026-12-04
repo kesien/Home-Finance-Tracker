@@ -55,7 +55,7 @@ export default function ForecastPage() {
       <h1>Előrejelzés</h1>
       <p className="muted small">
         Kiindulópont: {monthLabel(data.base.year, data.base.month)} számlán + megtakarítás + készpénz egyenlege. Havi bevétel = fix bevételek + a változó bevételek átlaga
-        (utolsó {data.avgN} hónap, {data.monthsUsed} hónap alapján). Kiadás = az alaphónap fix havi tételei (lejáratukig) + az adott hónapban esedékes negyedéves és éves tételek.
+        (utolsó {data.avgN} hónap, {data.monthsUsed} hónap alapján). Kiadás = az egyéb költségek átlaga (ugyanennyi hónap alapján) + az alaphónap fix havi tételei (lejáratukig) + az adott hónapban esedékes negyedéves és éves tételek.
       </p>
 
       {!data.isCurrent && (
@@ -76,6 +76,7 @@ export default function ForecastPage() {
         <div className="card"><span className="muted">Kiindulóegyenleg</span><strong className="big">{formatMoney(data.startBalance)}</strong></div>
         <div className="card"><span className="muted">Fix bevétel / hó</span><strong className="big pos">{formatMoney(data.fixedIncome)}</strong></div>
         <div className="card"><span className="muted">Változó bevétel átlaga</span><strong className="big pos">{formatMoney(data.avgVariableIncome)}</strong></div>
+        <div className="card"><span className="muted">Egyéb költségek átlaga / hó</span><strong className="big neg">{formatMoney(data.avgOtherCosts ?? 0)}</strong></div>
       </div>
 
       <div className="card"><ForecastChart data={chart} threshold={data.threshold} /></div>

@@ -24,7 +24,7 @@ async function seed() {
   await api.post('/api/months/2026/10/incomes').send({ name: 'Prémium', amount: 50000, type: 'variable' });
   await api.post('/api/months/2026/10/expenses').send({ name: 'CSOK hitel', amount: 120000, category_id: hitel, end_year: 2030, end_month: 5, paid: true });
   await api.post('/api/months/2026/10/expenses').send({ name: 'Adó', amount: 60000, type: 'yearly', due_year: 2027, due_month: 3 });
-  await api.patch('/api/months/2026/10').send({ accountBalance: 250000, savingsBalance: 900000, cashBalance: 40000 });
+  await api.patch('/api/months/2026/10').send({ accountBalance: 250000, savingsBalance: 900000, cashBalance: 40000, otherCosts: 33000 });
   await api.post('/api/months').send({ year: 2026, month: 11 });
   await api.put('/api/settings').send({ avgN: 5, forecastThreshold: -10000 });
 }
@@ -91,6 +91,7 @@ describe('export / import', () => {
     expect({ ...after, exportedAt: 0 }).toEqual({ ...before, exportedAt: 0 });
     expect((await api2.get('/api/stats')).body).toEqual(stats);
     expect((await api2.get('/api/months/2026/10')).body.month.cashBalance).toBe(40000);
+    expect((await api2.get('/api/months/2026/10')).body.month.otherCosts).toBe(33000);
     expect((await api2.get('/api/settings')).body).toEqual({ avgN: 5, forecastThreshold: -10000 });
     // a kategória-hivatkozás és a lejárat megmaradt
     const okt = (await api2.get('/api/months/2026/10')).body;
@@ -212,6 +213,14 @@ describe('készpénz – export/import visszafelé kompatibilitás', () => {
     const old = { format: 'haztartasi-koltsegkovet', version: 1, categories: ['Lakás'], months: [{ year: 2026, month: 1, accountBalance: 5, savingsBalance: 6, incomes: [], expenses: [] }] };
     expect((await api.post('/api/import').send(old)).status).toBe(200);
     expect((await api.get('/api/months/2026/1')).body.month).toMatchObject({ accountBalance: 5, savingsBalance: 6, cashBalance: 0 });
+  });
+  it('az egyéb költségek nélküli (régi) export betölthető 0-val, a rossz érték 400', async () => {
+    const mk = (extra) => ({ format: 'haztartasi-koltsegkovet', version: 1, categories: ['Lakás'], months: [{ year: 2026, month: 1, ...extra, incomes: [], expenses: [] }] });
+    expect((await api.post('/api/import').send(mk({}))).status).toBe(200);
+    expect((await api.get('/api/months/2026/1')).body.month.otherCosts).toBe(0);
+    for (const bad of [-1, 1.5, 'x']) expect((await api.post('/api/import').send(mk({ otherCosts: bad }))).status).toBe(400);
+    expect((await api.post('/api/import').send(mk({ otherCosts: 4200 }))).status).toBe(200);
+    expect((await api.get('/api/months/2026/1')).body.month.otherCosts).toBe(4200);
   });
   it('nem egész készpénz az importban 400', async () => {
     const bad = { format: 'haztartasi-koltsegkovet', version: 1, categories: [], months: [{ year: 2026, month: 1, cashBalance: 1.5, incomes: [], expenses: [] }] };

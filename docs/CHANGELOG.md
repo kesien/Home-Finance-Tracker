@@ -34,3 +34,6 @@
 
 ## 2026-11-08
 - Negyedéves kiadástípus (3 havonta ismétlődő, lejárattal), séma-migráció, előrejelzés, export/import és felület.
+
+## 2026-12-04
+- Egyéb költségek: új, szabadon átírható havi egyösszegű kiadás-mező (migrációval); része a kiadásnak és a fennmaradónak, az előrejelzés az átlagával számol; export/import, összehasonlítás és főoldal is tartalmazza.

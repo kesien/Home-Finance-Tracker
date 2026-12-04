@@ -21,6 +21,14 @@ describe('séma-migráció', () => {
     expect(db.prepare('SELECT COUNT(*) n FROM months').get().n).toBe(1);
   });
 
+  it('a 3. verziójú adatbázis hónapjai megmaradnak, az egyéb költségek 0-ról indulnak, negatív nem engedett', () => {
+    const db = dbAt(3);
+    db.prepare('INSERT INTO months (year, month, cash_balance) VALUES (2026, 10, 7)').run();
+    migrate(db);
+    expect(db.prepare('SELECT cash_balance c, other_costs o FROM months').get()).toEqual({ c: 7, o: 0 });
+    expect(() => db.prepare('UPDATE months SET other_costs = -1').run()).toThrow();
+  });
+
   it('a 2. verziójú adatbázis kiadásai (azonosítóval, kategóriával, lejárattal) megmaradnak, a negyedéves típus használható', () => {
     const db = dbAt(2);
     db.prepare('INSERT INTO months (year, month) VALUES (2026, 10)').run();
