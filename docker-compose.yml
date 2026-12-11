@@ -4,6 +4,12 @@ services:
     restart: unless-stopped
     environment:
       TZ: Europe/Budapest # a napi mentés „napja” a helyi idő szerint értendő
+      # NAV Online Számla (Adó oldal). Az értékeket a projektkönyvtárban lévő .env fájlba írd (nincs verziókezelve), ne ide.
+      NAV_LOGIN: ${NAV_LOGIN:-}
+      NAV_PASSWORD: ${NAV_PASSWORD:-}
+      NAV_SIGN_KEY: ${NAV_SIGN_KEY:-}
+      NAV_TAX_NUMBER: ${NAV_TAX_NUMBER:-}
+      NAV_SYNC_FROM: ${NAV_SYNC_FROM:-}
     ports:
       - "3000:3000"
     healthcheck:

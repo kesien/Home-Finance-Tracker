@@ -67,6 +67,22 @@ export const MIGRATIONS = [
   `,
   // 4. migráció: havi „egyéb költségek” egyösszegű mező (a meglévő hónapok 0-ról indulnak)
   `ALTER TABLE months ADD COLUMN other_costs INTEGER NOT NULL DEFAULT 0 CHECK (other_costs >= 0);`,
+  // 5. migráció: átalányadó-becslés – a NAV Online Számlából letöltött kiállított számlák (a NAV-ban újra letölthetők,
+  // ezért az export nem tartalmazza) és az adó-beállítások alapértékei
+  `
+  CREATE TABLE invoices (
+    invoice_number TEXT PRIMARY KEY,
+    operation TEXT NOT NULL,          -- CREATE | MODIFY | STORNO (a módosító és stornó okirat saját sorszámmal külön sor)
+    issue_date TEXT NOT NULL,         -- YYYY-MM-DD, ez alapján sorolódik hónapba
+    net_huf INTEGER NOT NULL,         -- nettó összeg Ft-ban (a módosító/stornó okiratnál az eltérés, lehet negatív)
+    currency TEXT,
+    customer TEXT,
+    payment_date TEXT
+  );
+  CREATE INDEX idx_invoices_issue ON invoices(issue_date);
+  INSERT INTO settings (key, value) VALUES
+    ('taxCostRate', '45'), ('taxSzjaRate', '15'), ('taxTbRate', '18.5'), ('taxSzochoRate', '13'), ('taxExemptIncome', '1936800');
+  `,
 ];
 
 /**

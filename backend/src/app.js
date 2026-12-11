@@ -4,8 +4,10 @@ import express from 'express';
 import { createService, HttpError } from './service.js';
 import { createRouter } from './routes.js';
 import { createOpsRouter } from './ops.js';
+import { createTaxService } from './taxservice.js';
+import { createTaxRouter } from './taxroutes.js';
 
-export function createApp({ db, staticDir, now, backupDir }) {
+export function createApp({ db, staticDir, now, backupDir, nav = null }) {
   const app = express();
   // 20 MB: a teljes JSON-import is beleférjen (helyi hálózat, nincs külső elérés).
   app.use(express.json({ limit: '20mb' }));
@@ -16,6 +18,9 @@ export function createApp({ db, staticDir, now, backupDir }) {
   });
 
   app.use('/api', createOpsRouter({ db, backupDir, now }));
+  const tax = createTaxService(db, { nav, now });
+  app.locals.tax = tax; // az időzített NAV-szinkron (index.js) ezt hívja
+  app.use('/api', createTaxRouter(tax));
   app.use('/api', createRouter(createService(db), now));
 
   // Ismeretlen /api útvonal mindig JSON 404, sosem az SPA index.html.

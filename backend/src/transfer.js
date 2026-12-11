@@ -1,5 +1,6 @@
 // Teljes adatbázis JSON export / import. Az import atomikus: vagy minden bekerül, vagy semmi.
 import { HttpError } from './service.js';
+import { TAX_DEFAULTS } from './tax.js';
 
 const MAX = 1e12;
 const isInt = (v) => Number.isSafeInteger(v) && Math.abs(v) <= MAX;
@@ -7,7 +8,10 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const bad = (m) => new HttpError(400, `Érvénytelen import: ${m}`);
 
 export function exportAll(db) {
-  const settings = Object.fromEntries(db.prepare('SELECT key, value FROM settings').all().map((r) => [r.key, Number(r.value)]));
+  const all = Object.fromEntries(db.prepare('SELECT key, value FROM settings').all().map((r) => [r.key, Number(r.value)]));
+  const settings = { avgN: all.avgN, forecastThreshold: all.forecastThreshold };
+  // Átalányadó-beállítások. A NAV-ból letöltött számlák NEM kerülnek az exportba: a NAV-ban bármikor újra letölthetők.
+  const tax = Object.fromEntries(Object.keys(TAX_DEFAULTS).map((k) => [k, Number.isFinite(all[k]) ? all[k] : TAX_DEFAULTS[k]]));
   const categories = db.prepare('SELECT name FROM categories ORDER BY id').all().map((c) => c.name);
   const months = db.prepare('SELECT * FROM months ORDER BY year, month').all().map((m) => ({
     year: m.year,
@@ -26,7 +30,7 @@ export function exportAll(db) {
       .all(m.id)
       .map((e) => ({ ...e, paid: !!e.paid })),
   }));
-  return { format: 'haztartasi-koltsegkovet', version: 1, exportedAt: new Date().toISOString(), settings, categories, months };
+  return { format: 'haztartasi-koltsegkovet', version: 1, exportedAt: new Date().toISOString(), settings, tax, categories, months };
 }
 
 const str = (v, f) => {
@@ -49,6 +53,14 @@ export function validateImport(data) {
   const threshold = s.forecastThreshold ?? 0;
   if (!Number.isInteger(avgN) || avgN < 1 || avgN > 60) throw bad('settings.avgN: 1–60');
   if (!isInt(threshold)) throw bad('settings.forecastThreshold: egész szám');
+
+  // Átalányadó-beállítások (opcionális: a régi exportokban nincs → alapértékek)
+  if (data.tax !== undefined && !isObj(data.tax)) throw bad('tax: objektum kell');
+  const tax = { ...TAX_DEFAULTS, ...(data.tax ?? {}) };
+  for (const k of ['taxCostRate', 'taxSzjaRate', 'taxTbRate', 'taxSzochoRate']) {
+    if (typeof tax[k] !== 'number' || !(tax[k] >= 0 && tax[k] <= 100)) throw bad(`tax.${k}: 0–100 közötti szám`);
+  }
+  if (!isInt(tax.taxExemptIncome) || tax.taxExemptIncome < 0) throw bad('tax.taxExemptIncome: nemnegatív egész szám');
 
   const categories = [];
   const seen = new Set();
@@ -97,7 +109,7 @@ export function validateImport(data) {
     });
     return { year: m.year, month: m.month, accountBalance: m.accountBalance ?? 0, savingsBalance: m.savingsBalance ?? 0, cashBalance: m.cashBalance ?? 0, otherCosts: m.otherCosts ?? 0, incomes, expenses };
   });
-  return { settings: { avgN, forecastThreshold: threshold }, categories, months };
+  return { settings: { avgN, forecastThreshold: threshold }, tax, categories, months };
 }
 
 /** A teljes tartalom cseréje egyetlen tranzakcióban (hiba esetén a régi adat érintetlen marad). */
@@ -125,6 +137,7 @@ export function applyImport(db, v) {
     const up = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
     up.run('avgN', String(v.settings.avgN));
     up.run('forecastThreshold', String(v.settings.forecastThreshold));
+    for (const [k, val] of Object.entries(v.tax)) up.run(k, String(val));
   })();
   return { months: v.months.length, categories: v.categories.length };
 }
