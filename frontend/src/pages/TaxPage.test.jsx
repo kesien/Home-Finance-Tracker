@@ -66,13 +66,64 @@ describe('TaxPage', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('időtúllépés');
   });
 
-  it('az évváltó a megfelelő évet kéri le', async () => {
-    const calls = mockApi();
+  it('az évváltó a megfelelő évet kéri le; betöltés közben nem a régi év adata látszik az új cím alatt', async () => {
+    const y = new Date().getFullYear();
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const calls = mockApi((url) => (url === `/api/tax?year=${y - 1}` ? gate.then(() => json({ ...tax(), year: y - 1 })) : null));
     render(<TaxPage />);
     await screen.findByTestId('setaside');
-    const y = new Date().getFullYear();
     fireEvent.click(screen.getByLabelText('Előző év'));
     await waitFor(() => expect(calls.some(([u]) => u === `/api/tax?year=${y - 1}`)).toBe(true));
+    expect(screen.getByText('Betöltés…')).toBeTruthy();
+    expect(screen.queryByTestId('setaside')).toBeNull(); // a régi év összesítői eltűntek
+    expect(screen.getByText(`Adóbecslés – ${y - 1}`)).toBeTruthy();
+    release();
+    expect((await screen.findAllByText(/nem évhez kötöttek/)).length).toBe(1); // más év: figyelmeztetés a kulcsokról
+  });
+
+  it('évváltás közbeni betöltési hiba látszik (nem nyelődik el), és a lassú régi válasz nem írja felül az új évet', async () => {
+    const y = new Date().getFullYear();
+    let releaseOld;
+    const slowOld = new Promise((r) => { releaseOld = r; });
+    let first = true;
+    mockApi((url) => {
+      if (!url.startsWith('/api/tax?')) return null;
+      if (url === `/api/tax?year=${y}` && first) { first = false; return json(tax()); }
+      if (url === `/api/tax?year=${y}`) return slowOld.then(() => json(tax()));
+      return json({ error: 'Szerverhiba' }, 500);
+    });
+    render(<TaxPage />);
+    await screen.findByTestId('setaside');
+    fireEvent.click(screen.getByLabelText('Előző év')); // y-1 → 500
+    expect((await screen.findByRole('alert')).textContent).toContain('Szerverhiba');
+    fireEvent.click(screen.getByLabelText('Következő év')); // vissza y-ra, a válasz lassú
+    fireEvent.click(screen.getByLabelText('Előző év')); // és megint y-1, miközben a y-os kérés függ
+    releaseOld(); // a közben megérkező y-os válasz már elavult
+    await waitFor(() => expect(screen.getByText(`Adóbecslés – ${y - 1}`)).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByTestId('setaside')).toBeNull();
+  });
+
+  it('a mentetlen űrlapot a háttérbeli újratöltés (szinkron) nem írja felül', async () => {
+    mockApi((url) => (url === '/api/tax/sync' ? json({ fetched: 1 }) : null));
+    render(<TaxPage />);
+    fireEvent.click(await screen.findByText('Kulcsok és adómentes sáv'));
+    fireEvent.change(screen.getByLabelText('Szocho (%)'), { target: { value: '12' } });
+    fireEvent.click(screen.getByText('Szinkronizálás most'));
+    await screen.findByText(/1 számla frissítve/);
+    expect(screen.getByLabelText('Szocho (%)').value).toBe('12');
+  });
+
+  it('negatív félretenni való esetén nem ír negatív összeget a sávba', async () => {
+    const d = tax();
+    d.rows[3] = { ...d.rows[3], szja: -50000, contrib: -1000, setAside: -51000 };
+    mockApi(() => null, d);
+    render(<TaxPage />);
+    const bar = await screen.findByTestId('setaside');
+    expect(bar.textContent).toContain('nem kell félretenni');
+    expect(bar.textContent).toContain('túlfizetést');
+    expect(bar.textContent).not.toContain('-51.000');
   });
 
   it('beállítások: érvénytelen értéket nem küld, az érvényeset (tizedesvesszővel is) igen', async () => {
@@ -87,7 +138,12 @@ describe('TaxPage', () => {
     expect(calls.some(([, m]) => m === 'PUT')).toBe(false);
     fireEvent.change(tb, { target: { value: '18,5' } });
     fireEvent.change(screen.getByLabelText('Költséghányad (%)'), { target: { value: '50' } });
-    fireEvent.change(screen.getByLabelText(/Adómentes jövedelemhatár/), { target: { value: '2.000.000' } });
+    const exempt = screen.getByLabelText(/Adómentes jövedelemhatár/);
+    fireEvent.change(exempt, { target: { value: '1936800.5' } }); // tizedes: nem szabad 19368005-nek érteni
+    fireEvent.click(screen.getByText('Mentés'));
+    expect((await screen.findByRole('alert')).textContent).toContain('nemnegatív egész');
+    expect(calls.some(([, m]) => m === 'PUT')).toBe(false);
+    fireEvent.change(exempt, { target: { value: '2.000.000' } });
     fireEvent.click(screen.getByText('Mentés'));
     await waitFor(() => expect(JSON.parse(calls.find(([, m]) => m === 'PUT')[2])).toEqual({ taxCostRate: 50, taxSzjaRate: 15, taxTbRate: 18.5, taxSzochoRate: 13, taxExemptIncome: 2000000 }));
   });

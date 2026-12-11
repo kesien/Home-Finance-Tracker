@@ -1,14 +1,9 @@
 // Átalányadó-becslés: beállítások, a NAV-ból letöltött számlák és a becslés összeállítása.
-import { estimateYear, TAX_DEFAULTS } from './tax.js';
+import { estimateYear, TAX_DEFAULTS, TAX_KEYS, invalidTaxKeys } from './tax.js';
 import { NavError } from './nav.js';
 import { HttpError } from './service.js';
 
 const bad = (m) => new HttpError(400, m);
-const MAX_AMOUNT = 1e12;
-const isInt = (v) => Number.isSafeInteger(v) && Math.abs(v) <= MAX_AMOUNT;
-const isPercent = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 && Math.round(v * 100) === v * 100;
-const PERCENT_KEYS = ['taxCostRate', 'taxSzjaRate', 'taxTbRate', 'taxSzochoRate'];
-export const TAX_KEYS = Object.keys(TAX_DEFAULTS);
 
 const pad = (n) => String(n).padStart(2, '0');
 /** Helyi dátum YYYY-MM-DD (a TZ szerinti nap, mint a napi mentésnél). */
@@ -34,8 +29,8 @@ export function createTaxService(db, { nav = null, now = () => new Date() } = {}
   function updateTaxSettings(body) {
     if (body === null || typeof body !== 'object' || Array.isArray(body)) throw bad('A kérés törzse JSON objektum legyen');
     const next = { ...getTaxSettings(), ...body };
-    for (const k of PERCENT_KEYS) if (!isPercent(next[k])) throw bad(`${k}: 0–100 közötti szám (legfeljebb 2 tizedes)`);
-    if (!isInt(next.taxExemptIncome) || next.taxExemptIncome < 0) throw bad('taxExemptIncome: nemnegatív egész szám (Ft)');
+    const wrong = invalidTaxKeys(next);
+    if (wrong.length) throw bad(`Érvénytelen érték: ${wrong.join(', ')} (százalék: 0–100, legfeljebb 2 tizedes; adómentes határ: nemnegatív egész Ft)`);
     db.transaction(() => { for (const k of TAX_KEYS) putSetting(k, next[k]); })();
     return getTaxSettings();
   }
@@ -69,7 +64,7 @@ export function createTaxService(db, { nav = null, now = () => new Date() } = {}
     if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) throw bad('year/month: érvénytelen');
     const prefix = `${year}-${pad(month)}-`;
     return db
-      .prepare('SELECT invoice_number AS invoiceNumber, operation, issue_date AS issueDate, net_huf AS netHuf, currency, customer, payment_date AS paymentDate FROM invoices WHERE issue_date LIKE ? ORDER BY issue_date, invoice_number')
+      .prepare('SELECT invoice_number AS invoiceNumber, batch_index AS batchIndex, original_invoice_number AS originalInvoiceNumber, operation, issue_date AS issueDate, net_huf AS netHuf, currency, customer, payment_date AS paymentDate FROM invoices WHERE issue_date LIKE ? ORDER BY issue_date, invoice_number, batch_index')
       .all(`${prefix}%`);
   }
 
@@ -80,9 +75,9 @@ export function createTaxService(db, { nav = null, now = () => new Date() } = {}
     if (running) throw new HttpError(409, 'A szinkron már fut');
     running = true;
     const upsert = db.prepare(
-      `INSERT INTO invoices (invoice_number, operation, issue_date, net_huf, currency, customer, payment_date) VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(invoice_number) DO UPDATE SET operation = excluded.operation, issue_date = excluded.issue_date, net_huf = excluded.net_huf,
-         currency = excluded.currency, customer = excluded.customer, payment_date = excluded.payment_date`,
+      `INSERT INTO invoices (invoice_number, batch_index, original_invoice_number, operation, issue_date, net_huf, currency, customer, payment_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(invoice_number, batch_index) DO UPDATE SET original_invoice_number = excluded.original_invoice_number, operation = excluded.operation,
+         issue_date = excluded.issue_date, net_huf = excluded.net_huf, currency = excluded.currency, customer = excluded.customer, payment_date = excluded.payment_date`,
     );
     try {
       const today = ymd(now());
@@ -94,7 +89,9 @@ export function createTaxService(db, { nav = null, now = () => new Date() } = {}
         for (let page = 1, pages = 1; page <= pages && page <= MAX_PAGES; page++) {
           const r = await nav.queryDigest({ from, to, page });
           pages = r.pages;
-          db.transaction(() => { for (const i of r.items) upsert.run(i.invoiceNumber, i.operation, i.issueDate, i.netHuf, i.currency, i.customer, i.paymentDate); })();
+          // Ne vágjuk le csendben a találati listát: inkább hiba, hogy a szinkron ne jelölje késznek a hiányos letöltést.
+          if (pages > MAX_PAGES) throw new NavError(`Túl sok találat (${from} – ${to}): ${pages} oldal`);
+          db.transaction(() => { for (const i of r.items) upsert.run(i.invoiceNumber, i.batchIndex ?? 0, i.originalInvoiceNumber ?? null, i.operation, i.issueDate, i.netHuf, i.currency, i.customer, i.paymentDate); })();
           fetched += r.items.length;
         }
         from = addDays(to, 1);

@@ -1,6 +1,6 @@
 // Teljes adatbázis JSON export / import. Az import atomikus: vagy minden bekerül, vagy semmi.
 import { HttpError } from './service.js';
-import { TAX_DEFAULTS } from './tax.js';
+import { TAX_DEFAULTS, TAX_KEYS, invalidTaxKeys } from './tax.js';
 
 const MAX = 1e12;
 const isInt = (v) => Number.isSafeInteger(v) && Math.abs(v) <= MAX;
@@ -56,11 +56,10 @@ export function validateImport(data) {
 
   // Átalányadó-beállítások (opcionális: a régi exportokban nincs → alapértékek)
   if (data.tax !== undefined && !isObj(data.tax)) throw bad('tax: objektum kell');
-  const tax = { ...TAX_DEFAULTS, ...(data.tax ?? {}) };
-  for (const k of ['taxCostRate', 'taxSzjaRate', 'taxTbRate', 'taxSzochoRate']) {
-    if (typeof tax[k] !== 'number' || !(tax[k] >= 0 && tax[k] <= 100)) throw bad(`tax.${k}: 0–100 közötti szám`);
-  }
-  if (!isInt(tax.taxExemptIncome) || tax.taxExemptIncome < 0) throw bad('tax.taxExemptIncome: nemnegatív egész szám');
+  // Csak az ismert kulcsok kerülnek át (egyébként az import tetszőleges `settings`-sort írhatna), ugyanazzal a validációval, mint a PUT.
+  const tax = Object.fromEntries(TAX_KEYS.map((k) => [k, data.tax?.[k] ?? TAX_DEFAULTS[k]]));
+  const wrongTax = invalidTaxKeys(tax);
+  if (wrongTax.length) throw bad(`tax: érvénytelen érték (${wrongTax.join(', ')})`);
 
   const categories = [];
   const seen = new Set();

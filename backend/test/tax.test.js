@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { estimateYear, averageRevenue, quarterDeadline, TAX_DEFAULTS } from '../src/tax.js';
+import { estimateYear, averageRevenue, quarterDeadline, TAX_DEFAULTS, isPercent, invalidTaxKeys } from '../src/tax.js';
 
 const S40 = { taxCostRate: 40, taxSzjaRate: 15, taxTbRate: 18.5, taxSzochoRate: 13, taxExemptIncome: 0 };
 const PAST = { year: 2026, month: 1 }; // „most” – a 2025-ös év minden hónapja lezárt
@@ -95,4 +95,29 @@ it('negyedéves határidő: a negyedévet követő hónap 12.', () => {
   expect(quarterDeadline(2026, 1)).toEqual({ year: 2026, month: 4, day: 12 });
   expect(quarterDeadline(2026, 3)).toEqual({ year: 2026, month: 10, day: 12 });
   expect(quarterDeadline(2026, 4)).toEqual({ year: 2027, month: 1, day: 12 });
+});
+
+describe('százalék- és beállítás-validáció', () => {
+  it('a lebegőpontos hibás, de érvényes értékek (0,29; 1,15; 8,2) átmennek, a 3 tizedes és a tartományon kívüliek nem', () => {
+    for (const v of [0, 0.29, 0.07, 1.15, 2.3, 4.35, 8.2, 13, 18.5, 33.33, 100]) expect(isPercent(v)).toBe(true);
+    for (const v of [-0.01, 100.01, 1.234, NaN, Infinity, '18', null]) expect(isPercent(v)).toBe(false);
+  });
+  it('invalidTaxKeys a hibás mezők nevét adja', () => {
+    expect(invalidTaxKeys(TAX_DEFAULTS)).toEqual([]);
+    expect(invalidTaxKeys({ ...TAX_DEFAULTS, taxTbRate: 101, taxExemptIncome: 1.5 })).toEqual(['taxTbRate', 'taxExemptIncome']);
+  });
+});
+
+describe('stornó miatti szélsőértékek', () => {
+  it('negatív kumulált bevételből nem lesz negatív jövedelem, és a teljes adómentes sáv megmarad', () => {
+    const r = estimateYear({ year: 2025, amounts: { 1: -500000 }, settings: TAX_DEFAULTS, now: { year: 2026, month: 1 }, avgMonths: 3 });
+    expect(r.rows[0]).toMatchObject({ cumIncome: 0, cumTaxable: 0, szja: 0 });
+    expect(r.totals.exemptLeft).toBe(1936800);
+  });
+  it('az éves teher csökkenése (stornó) a kumulált szabály szerint negatív havi tehernek látszik – ez visszaigénylést/túlfizetést jelent', () => {
+    const r = estimateYear({ year: 2025, amounts: { 1: 8000000, 2: -6000000 }, settings: TAX_DEFAULTS, now: { year: 2026, month: 1 }, avgMonths: 3 });
+    expect(r.rows[0].szja).toBeGreaterThan(0);
+    expect(r.rows[1].szja).toBeLessThan(0);
+    expect(r.rows.reduce((a, x) => a + x.szja, 0)).toBe(r.totals.szja);
+  });
 });

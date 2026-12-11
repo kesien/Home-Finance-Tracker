@@ -26,9 +26,11 @@ const stopBackups = startBackupScheduler({ db, dir: backupDir });
 
 // NAV-szinkron: induláskor és 6 óránként; hiba esetén naplóz, de nem állítja le az appot (az állapot a felületen is látszik).
 let navTimer;
+let navFirstRun;
 if (navCfg) {
   const syncNow = () => app.locals.tax.sync().then((r) => console.log(`NAV-szinkron kész: ${r.fetched} számla`)).catch((e) => console.error(`NAV-szinkron sikertelen: ${e.message}`));
-  setTimeout(syncNow, 5000).unref();
+  navFirstRun = setTimeout(syncNow, 5000);
+  navFirstRun.unref();
   navTimer = setInterval(syncNow, 6 * 60 * 60 * 1000);
   navTimer.unref();
 }
@@ -37,6 +39,7 @@ if (navCfg) {
 function shutdown() {
   stopBackups();
   clearInterval(navTimer);
+  clearTimeout(navFirstRun);
   server.close(async () => {
     await backupsIdle();
     db.close();

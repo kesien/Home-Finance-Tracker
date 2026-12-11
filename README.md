@@ -59,7 +59,7 @@ Az adatbázis és a mentések a `finance-data` Docker volume-ban vannak (`/data`
 Az **Adó** oldal a NAV Online Számlában kiállított számláidból becsüli, mennyi szja-t, tb-járulékot és szochót kell fizetned, és hogy az adott hónapra mennyit érdemes félretenni. Nem bevallás: a könyvelőd számától eltérhet, a kulcsokat és az adómentes sávot évente egyeztesd vele.
 
 **Számítás** (a kulcsok az oldal alján állíthatók):
-1. A bevétel a **kiállított számlák nettó összege**, a **kiállítás hónapja** szerint. A módosító és stornó okiratok eltérése is beleszámít.
+1. A bevétel a **kiállított számlák nettó összege**, a **kiállítás hónapja** szerint. A módosító és stornó okiratok eltérése is beleszámít; a költséghányad, a kulcsok és az adómentes sáv **nem évhez kötöttek**, ezért más évek nézete a most beállított értékekkel számol. Ha egy hónap korrekciói csökkentik az éves terhet, a havi összeg negatív (túlfizetés), a „félretenni” sáv ilyenkor azt írja, hogy nem kell félretenni.
 2. Jövedelem = bevétel × (1 − költséghányad). Alapérték 45% (2026), 2027-től 50%.
 3. Az éves **adómentes jövedelemhatár** (2026: 1 936 800 Ft, az éves minimálbér fele) alatt nincs szja, tb és szocho. Fölötte az adóköteles rész után: szja 15%, tb 18,5%, szocho 13%.
 4. **Járulék (tb + szocho):** negyedéves; a negyedév összegét három hónapra egyenlően osztjuk, ahogy a könyvelők is csinálják. **Szja:** havonta, az éves kumulált teher változása szerint.
@@ -78,7 +78,7 @@ Az **Adó** oldal a NAV Online Számlában kiállított számláidból becsüli,
    `NAV_TAX_NUMBER`: az adószám első 8 számjegye. `NAV_SYNC_FROM` (opcionális): innen tölti le az első szinkronnál a számlákat; alapból az előző év eleje.
 3. `docker compose up -d --build`. Az Adó oldalon a „Szinkronizálás most” gomb azonnal frissít, egyébként az app indulás után és 6 óránként magától is.
 
-A letöltött számlák az adatbázisban vannak, de **nem kerülnek a JSON exportba**: a NAV-ban bármikor újra letölthetők. A NAV-adatokat az app csak a saját adatbázisába menti, sehova nem küldi tovább. A kulcsok csak a környezeti változókban élnek, az adatbázisba és az exportba nem kerülnek. Teszteléshez a NAV tesztrendszere is használható: `NAV_BASE_URL=https://api-test.onlineszamla.nav.gov.hu/invoiceService/v3`.
+Az import a mentett adókulcsokat is visszaállítja; a régi (adó-adat nélküli) exportok importja az alapértékekre állítja őket. A letöltött számlák az adatbázisban vannak, de **nem kerülnek a JSON exportba**: a NAV-ban bármikor újra letölthetők. A NAV-adatokat az app csak a saját adatbázisába menti, sehova nem küldi tovább. A kulcsok csak a környezeti változókban élnek, az adatbázisba és az exportba nem kerülnek. Teszteléshez a NAV tesztrendszere is használható: `NAV_BASE_URL=https://api-test.onlineszamla.nav.gov.hu/invoiceService/v3`.
 
 ## Beállítások
 

@@ -22,7 +22,7 @@ function fakeNav(invoices, { perPage = 100, syncFrom = null } = {}) {
     }),
   };
 }
-const inv = (invoiceNumber, issueDate, netHuf, operation = 'CREATE') => ({ invoiceNumber, operation, issueDate, netHuf, currency: 'HUF', customer: 'Vevő', paymentDate: null });
+const inv = (invoiceNumber, issueDate, netHuf, operation = 'CREATE', batchIndex = 0) => ({ invoiceNumber, batchIndex, originalInvoiceNumber: null, operation, issueDate, netHuf, currency: 'HUF', customer: 'Vevő', paymentDate: null });
 
 let db;
 const mk = (nav = null, now = NOW) => request(createApp({ db, now: () => now, nav }));
@@ -49,6 +49,15 @@ describe('/api/tax – becslés', () => {
     expect(r.rows[1]).toMatchObject({ month: 2, actual: 750000 });
     expect((await api.get('/api/tax?year=2025')).body.rows[11].actual).toBe(500000); // az év határán a kiállítás napja dönt
     expect((await api.get('/api/tax/invoices?year=2026&month=2')).body.map((i) => i.invoiceNumber)).toEqual(['A-2', 'A-2S']);
+  });
+
+  it('csoportos módosító okirat: az azonos sorszámú, eltérő batchIndexű sorok mind beleszámítanak', async () => {
+    const nav = fakeNav([inv('A-1', '2026-02-01', 1000), inv('M-1', '2026-02-10', -100, 'MODIFY', 1), inv('M-1', '2026-02-10', -200, 'MODIFY', 2)]);
+    const api = mk(nav);
+    await api.post('/api/tax/sync');
+    await api.post('/api/tax/sync'); // idempotens: a második futás nem duplikál, és nem is veszít
+    expect((await api.get('/api/tax?year=2026')).body.rows[1].actual).toBe(700);
+    expect((await api.get('/api/tax/invoices?year=2026&month=2')).body).toHaveLength(3);
   });
 
   it('érvénytelen év 400', async () => {
@@ -121,6 +130,15 @@ describe('/api/tax/sync', () => {
     expect(st.lastSyncAt).toBe(NOW.toISOString());
   });
 
+  it('túl sok oldal: hiba, a szinkron nem jelöli késznek a hiányos letöltést', async () => {
+    const nav = fakeNav([]);
+    nav.queryDigest.mockImplementation(async ({ page }) => ({ page, pages: 100000, items: [] }));
+    const api = mk(nav);
+    const r = await api.post('/api/tax/sync');
+    expect(r.status).toBe(502);
+    expect((await api.get('/api/tax')).body.nav).toMatchObject({ lastSyncAt: null, lastError: expect.stringContaining('Túl sok találat') });
+  });
+
   it('egyszerre csak egy szinkron futhat', async () => {
     let release;
     const gate = new Promise((r) => { release = r; });
@@ -140,6 +158,7 @@ describe('/api/tax/settings', () => {
     const api = mk();
     const ok = await api.put('/api/tax/settings').send({ taxCostRate: 50, taxTbRate: 18.5, taxExemptIncome: 2000000 });
     expect(ok.body).toMatchObject({ taxCostRate: 50, taxSzjaRate: 15, taxExemptIncome: 2000000 });
+    expect((await api.put('/api/tax/settings').send({ taxTbRate: 0.29, taxSzochoRate: 1.15 })).status).toBe(200); // lebegőpontos hiba nélkül
     for (const bad of [{ taxCostRate: 101 }, { taxSzjaRate: -1 }, { taxTbRate: 'x' }, { taxSzochoRate: 1.234 }, { taxExemptIncome: -5 }, { taxExemptIncome: 1.5 }]) {
       expect((await api.put('/api/tax/settings').send(bad)).status).toBe(400);
     }
@@ -175,6 +194,16 @@ describe('export / import és séma', () => {
     db2.close();
     expect((await api.post('/api/import').send(exp)).status).toBe(200);
     expect((await api.get('/api/tax')).body.nav.invoiceCount).toBe(1);
+  });
+
+  it('az import az ismeretlen tax-kulcsokat nem írja a settings táblába, a belső állapotot (navLastSync) és az avgN-t nem érinti', async () => {
+    const api = mk();
+    const base = { format: 'haztartasi-koltsegkovet', version: 1, categories: ['Lakás'], months: [] };
+    const evil = { ...base, tax: { taxCostRate: 50, avgN: 'abc', navLastSync: '2020-01-01', navLastError: { a: 1 }, evil: null } };
+    expect((await api.post('/api/import').send(evil)).status).toBe(200);
+    expect((await api.get('/api/settings')).body).toEqual({ avgN: 3, forecastThreshold: 0 });
+    expect(db.prepare("SELECT key FROM settings WHERE key IN ('navLastSync', 'navLastError', 'evil')").all()).toEqual([]);
+    expect((await api.get('/api/tax')).body.settings.taxCostRate).toBe(50); // az ismert kulcs átment
   });
 
   it('régi export (adó-adat nélkül) betölthető alapértékekkel; hibás adó-adat 400', async () => {

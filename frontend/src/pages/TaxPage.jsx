@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
-import { formatMoney, monthLabel, MONTH_NAMES, parseAmount } from '../format.js';
+import { formatMoney, monthLabel, MONTH_NAMES } from '../format.js';
 
 const STATUS = { actual: '', open: 'folyamatban', projected: 'becsült' };
-const QUARTER_END = ['március', 'június', 'szeptember', 'december'];
 const deadlineLabel = (d) => `${d.year}. ${MONTH_NAMES[d.month - 1]} ${d.day}.`;
 /** "18,5" és "18.5" → 18.5; érvénytelenre null. */
 const parsePercent = (t) => {
@@ -13,6 +12,12 @@ const parsePercent = (t) => {
   return v <= 100 ? v : null;
 };
 const fmtPercent = (v) => String(v).replace('.', ',');
+/** Ft összeg: számjegyek, ezres tagolónak szóköz/pont (csak 3-as csoportokban); tizedesjegyet nem fogad el (különben 1936800.5 → 19368005). */
+const parseHuf = (t) => {
+  const s = String(t).trim().replace(/\s/g, '').replace(/,-$/, '');
+  return /^\d+$/.test(s) || /^\d{1,3}(\.\d{3})+$/.test(s) ? Number(s.replace(/\./g, '')) : null;
+};
+const pctLeft = (cost) => Math.round((100 - cost) * 100) / 100;
 const fmtDateTime = (iso) => new Date(iso).toLocaleString('hu-HU');
 
 export default function TaxPage() {
@@ -23,20 +28,31 @@ export default function TaxPage() {
   const [syncMsg, setSyncMsg] = useState(null); // {kind, text}
   const [form, setForm] = useState(null);
   const [formMsg, setFormMsg] = useState(null);
+  const dirty = useRef(false); // a felhasználó szerkesztett, még nem mentett mezőit a betöltés nem írhatja felül
+  const latest = useRef(0); // csak a legutóbbi kérés válasza számít (évváltás, szinkron utáni újratöltés)
+  const yearRef = useRef(year);
+  yearRef.current = year;
 
   const load = useCallback(() => {
-    let stale = false;
-    api.get(`/tax?year=${year}`)
+    const id = ++latest.current;
+    const y = yearRef.current;
+    api.get(`/tax?year=${y}`)
       .then((d) => {
-        if (stale) return;
+        if (id !== latest.current || y !== yearRef.current) return;
         setData(d);
-        setForm({ cost: fmtPercent(d.settings.taxCostRate), szja: fmtPercent(d.settings.taxSzjaRate), tb: fmtPercent(d.settings.taxTbRate), szocho: fmtPercent(d.settings.taxSzochoRate), exempt: String(d.settings.taxExemptIncome) });
+        if (!dirty.current) setForm({ cost: fmtPercent(d.settings.taxCostRate), szja: fmtPercent(d.settings.taxSzjaRate), tb: fmtPercent(d.settings.taxTbRate), szocho: fmtPercent(d.settings.taxSzochoRate), exempt: String(d.settings.taxExemptIncome) });
         setError('');
       })
-      .catch((e) => !stale && setError(e.message));
-    return () => { stale = true; };
-  }, [year]);
-  useEffect(() => load(), [load]);
+      .catch((e) => { if (id === latest.current) setError(e.message); });
+  }, []);
+  useEffect(() => {
+    // évváltáskor ne maradjon a régi év adata az új év címe alatt, és a régi hiba se
+    setData(null);
+    setError('');
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- számláló, nem DOM-csomópont: a leválasztáskor az éppen futó kérések érvénytelenítése a cél
+    return () => { latest.current++; };
+  }, [year, load]);
 
   async function syncNow() {
     setSyncing(true);
@@ -58,11 +74,12 @@ export default function TaxPage() {
     const taxSzjaRate = parsePercent(form.szja);
     const taxTbRate = parsePercent(form.tb);
     const taxSzochoRate = parsePercent(form.szocho);
-    const taxExemptIncome = parseAmount(form.exempt);
+    const taxExemptIncome = parseHuf(form.exempt);
     if ([taxCostRate, taxSzjaRate, taxTbRate, taxSzochoRate].includes(null)) return setFormMsg({ kind: 'error', text: 'A százalékok 0 és 100 közötti számok legyenek (legfeljebb 2 tizedes).' });
     if (taxExemptIncome === null) return setFormMsg({ kind: 'error', text: 'Az adómentes jövedelemhatár nemnegatív egész szám legyen (Ft).' });
     try {
       await api.put('/tax/settings', { taxCostRate, taxSzjaRate, taxTbRate, taxSzochoRate, taxExemptIncome });
+      dirty.current = false;
       setFormMsg({ kind: 'ok', text: 'Elmentve.' });
       load();
     } catch (err) {
@@ -83,11 +100,15 @@ export default function TaxPage() {
   const t = data.totals;
   const open = data.rows.find((r) => r.status === 'open');
   const nav = data.nav;
-  const set = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setFormMsg(null); };
+  const set = (k) => (e) => { dirty.current = true; setForm({ ...form, [k]: e.target.value }); setFormMsg(null); };
 
   return (
     <>
       {header}
+      {error && <p className="error" role="alert">{error}</p>}
+      {year !== new Date().getFullYear() && (
+        <p className="warn" role="note">A kulcsok és az adómentes sáv nem évhez kötöttek: ez a nézet a most beállított értékekkel számol, ezért más évre pontatlan lehet (pl. a költséghányad 2027-től 50%).</p>
+      )}
       <p className="muted small">
         Becslés a NAV Online Számlában kiállított számlák (nettó összeg, kiállítás hónapja szerint) alapján, átalányadózásra. Nem bevallás: a könyvelőd számától eltérhet.
         A járulék negyedévente számolódik és három hónapra egyenlően oszlik el, az szja havonta, az éves kumulált teher változása szerint.
@@ -97,7 +118,7 @@ export default function TaxPage() {
         <h2>NAV Online Számla</h2>
         {!nav.configured ? (
           <p className="muted small">
-            A kapcsolat nincs beállítva. A <code>docker-compose.yml</code> <code>environment:</code> részében add meg: <code>NAV_LOGIN</code>, <code>NAV_PASSWORD</code>, <code>NAV_SIGN_KEY</code>, <code>NAV_TAX_NUMBER</code> (a technikai felhasználó adatai a NAV Online Számla felületéről), majd indítsd újra az appot. Lásd a README-t.
+            A kapcsolat nincs beállítva. Írd a projektkönyvtárban lévő <code>.env</code> fájlba (nincs verziókezelve, a <code>docker-compose.yml</code> mellé): <code>NAV_LOGIN</code>, <code>NAV_PASSWORD</code>, <code>NAV_SIGN_KEY</code>, <code>NAV_TAX_NUMBER</code> (a technikai felhasználó adatai a NAV Online Számla felületéről), majd <code>docker compose up -d</code>. Lásd a README-t.
           </p>
         ) : (
           <>
@@ -115,14 +136,21 @@ export default function TaxPage() {
 
       {open && (
         <div className="okbar" role="status" data-testid="setaside">
-          Erre a hónapra ({monthLabel(year, open.month)}) érdemes félretenni: <strong>{formatMoney(open.setAside)}</strong>
-          {' '}(szja {formatMoney(open.szja)} + járulék {formatMoney(open.contrib)}). A hónap még nincs lezárva, ezért a bevételnél az eddigi összeg és az átlag ({formatMoney(data.average)}) közül a nagyobb számít.
+          {open.setAside > 0 ? (
+            <>
+              Erre a hónapra ({monthLabel(year, open.month)}) érdemes félretenni: <strong>{formatMoney(open.setAside)}</strong>
+              {' '}(szja {formatMoney(open.szja)} + járulék {formatMoney(open.contrib)}).
+            </>
+          ) : (
+            <>Erre a hónapra ({monthLabel(year, open.month)}) nem kell félretenni{open.setAside < 0 ? ' (a számlák korrekciója csökkentette az éves terhet, ez túlfizetést jelezhet)' : ''}.</>
+          )}
+          {' '}A hónap még nincs lezárva, ezért a bevételnél az eddigi összeg és az átlag ({formatMoney(data.average)}) közül a nagyobb számít.
         </div>
       )}
 
       <div className="grid cards">
         <div className="card"><span className="muted">Bevétel az évre (tény + becslés)</span><strong className="big">{formatMoney(t.revenue)}</strong><span className="muted small">ebből eddig: {formatMoney(t.actualRevenue)}</span></div>
-        <div className="card"><span className="muted">Jövedelem ({100 - data.settings.taxCostRate}%)</span><strong className="big">{formatMoney(t.income)}</strong></div>
+        <div className="card"><span className="muted">Jövedelem ({pctLeft(data.settings.taxCostRate)}%)</span><strong className="big">{formatMoney(t.income)}</strong></div>
         <div className="card"><span className="muted">Adómentes sávból hátra (jövedelem)</span><strong className="big pos">{formatMoney(t.exemptLeft)}</strong>{t.exemptRevenue !== null && <span className="muted small">≈ {formatMoney(t.exemptRevenue)} bevételig nincs adó</span>}</div>
         <div className="card"><span className="muted">Becsült éves teher</span><strong className="big neg">{formatMoney(t.tax)}</strong><span className="muted small">szja {formatMoney(t.szja)} · tb {formatMoney(t.tb)} · szocho {formatMoney(t.szocho)}</span></div>
         <div className="card"><span className="muted">Egyenletesen elosztva / hó</span><strong className="big">{formatMoney(t.evenMonthly)}</strong><span className="muted small">tájékoztató: éves teher ÷ 12</span></div>
@@ -141,7 +169,7 @@ export default function TaxPage() {
                   <td>{formatMoney(q.contrib)}</td>
                   <td>{formatMoney(q.szja)}</td>
                   <td><strong>{formatMoney(q.setAside)}</strong></td>
-                  <td title={`${QUARTER_END[q.quarter - 1]} végi negyedév`}>{deadlineLabel(q.deadline)}</td>
+                  <td>{deadlineLabel(q.deadline)}</td>
                 </tr>
               ))}
             </tbody>

@@ -19,6 +19,16 @@ export const TAX_DEFAULTS = {
 
 const round = (n) => Math.round(n);
 
+export const TAX_KEYS = Object.keys(TAX_DEFAULTS);
+export const PERCENT_KEYS = ['taxCostRate', 'taxSzjaRate', 'taxTbRate', 'taxSzochoRate'];
+/** 0–100 közötti szám, legfeljebb 2 tizedessel (a lebegőpontos hibát tűri: 0,29 és 1,15 is érvényes). */
+export const isPercent = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-9;
+export const isHuf = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 1e12;
+/** Az adó-beállítások ellenőrzése; a hibás mezők nevét adja vissza (üres tömb = rendben). */
+export function invalidTaxKeys(s) {
+  return [...PERCENT_KEYS.filter((k) => !isPercent(s[k])), ...(isHuf(s.taxExemptIncome) ? [] : ['taxExemptIncome'])];
+}
+
 /** A negyedévhez tartozó járulék-bevallás határideje: a negyedévet követő hónap 12. napja körül (a pontos nap évente eltérhet). */
 export function quarterDeadline(year, quarter) {
   return quarter === 4 ? { year: year + 1, month: 1, day: 12 } : { year, month: quarter * 3 + 1, day: 12 };
@@ -71,7 +81,8 @@ export function estimateYear({ year, amounts, settings, now, avgMonths, history 
   let prevSzja = 0;
   const rows = months.map((r) => {
     cumRevenue += r.amount;
-    const income = cumRevenue * (1 - s.taxCostRate / 100);
+    // negatív kumulált bevétel (több stornó, mint számla) esetén sincs negatív jövedelem
+    const income = Math.max(0, cumRevenue * (1 - s.taxCostRate / 100));
     const taxable = Math.max(0, income - s.taxExemptIncome);
     const cumSzja = round(taxable * (s.taxSzjaRate / 100));
     const row = {

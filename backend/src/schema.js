@@ -71,13 +71,16 @@ export const MIGRATIONS = [
   // ezért az export nem tartalmazza) és az adó-beállítások alapértékei
   `
   CREATE TABLE invoices (
-    invoice_number TEXT PRIMARY KEY,
+    invoice_number TEXT NOT NULL,
+    batch_index INTEGER NOT NULL DEFAULT 0, -- csoportos módosító okiratnál az okirat több számlát módosíthat: ugyanaz a sorszám, eltérő index
+    original_invoice_number TEXT,
     operation TEXT NOT NULL,          -- CREATE | MODIFY | STORNO (a módosító és stornó okirat saját sorszámmal külön sor)
     issue_date TEXT NOT NULL,         -- YYYY-MM-DD, ez alapján sorolódik hónapba
     net_huf INTEGER NOT NULL,         -- nettó összeg Ft-ban (a módosító/stornó okiratnál az eltérés, lehet negatív)
     currency TEXT,
     customer TEXT,
-    payment_date TEXT
+    payment_date TEXT,
+    PRIMARY KEY (invoice_number, batch_index)
   );
   CREATE INDEX idx_invoices_issue ON invoices(issue_date);
   INSERT INTO settings (key, value) VALUES

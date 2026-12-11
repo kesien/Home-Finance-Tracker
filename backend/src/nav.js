@@ -27,7 +27,9 @@ export class NavError extends Error {
  * Opcionális: NAV_BASE_URL (alap: éles; teszt: NAV_TEST_URL), NAV_SYNC_FROM (YYYY-MM-DD, innen tölt le először), NAV_CONTACT_EMAIL.
  */
 export function navConfigFromEnv(env = process.env) {
-  const { NAV_LOGIN: login, NAV_PASSWORD: password, NAV_SIGN_KEY: signKey, NAV_TAX_NUMBER: tax } = env;
+  // A .env-ből (pl. Windows CRLF-fel) bekerülő szóközök/sorvégek érvénytelen aláírást okoznának.
+  const t = (v) => (typeof v === 'string' ? v.trim() : v);
+  const { NAV_LOGIN: login, NAV_PASSWORD: password, NAV_SIGN_KEY: signKey, NAV_TAX_NUMBER: tax } = Object.fromEntries(['NAV_LOGIN', 'NAV_PASSWORD', 'NAV_SIGN_KEY', 'NAV_TAX_NUMBER'].map((k) => [k, t(env[k])]));
   if (!login || !password || !signKey || !tax) return null;
   const taxNumber = String(tax).replace(/\D/g, '').slice(0, 8);
   if (taxNumber.length !== 8) return null;
@@ -36,9 +38,9 @@ export function navConfigFromEnv(env = process.env) {
     password,
     signKey,
     taxNumber,
-    baseUrl: (env.NAV_BASE_URL || NAV_PROD_URL).replace(/\/+$/, ''),
-    syncFrom: /^\d{4}-\d{2}-\d{2}$/.test(env.NAV_SYNC_FROM ?? '') ? env.NAV_SYNC_FROM : null,
-    contact: env.NAV_CONTACT_EMAIL || 'home-finance-tracker@localhost',
+    baseUrl: (t(env.NAV_BASE_URL) || NAV_PROD_URL).replace(/\/+$/, ''),
+    syncFrom: /^\d{4}-\d{2}-\d{2}$/.test(t(env.NAV_SYNC_FROM) ?? '') ? t(env.NAV_SYNC_FROM) : null,
+    contact: (env.NAV_CONTACT_EMAIL || '').trim() || 'home-finance-tracker@localhost',
   };
 }
 
@@ -59,7 +61,9 @@ export function buildDigestRequest(cfg, { from, to, page }, now = new Date(), re
 }
 
 const parser = new XMLParser({ removeNSPrefix: true, parseTagValue: false, parseAttributeValue: false, isArray: (name) => name === 'invoiceDigest' });
-const num = (v) => (v === undefined || v === '' ? NaN : Number(v));
+const NUMBER = /^-?\d+(\.\d+)?$/;
+const num = (v) => (typeof v === 'string' && NUMBER.test(v.trim()) ? Number(v) : NaN);
+const first = (v) => (Array.isArray(v) ? v[0] : v);
 
 /** A válasz feldolgozása: hiba esetén NavError, siker esetén {page, pages, items}. */
 export function parseDigestResponse(xml, httpStatus = 200) {
@@ -69,24 +73,34 @@ export function parseDigestResponse(xml, httpStatus = 200) {
   } catch {
     throw new NavError(`A NAV válasza nem értelmezhető (HTTP ${httpStatus})`, { status: httpStatus });
   }
-  const root = doc.QueryInvoiceDigestResponse ?? doc.GeneralErrorResponse ?? doc.GeneralExceptionResponse ?? null;
-  const result = root?.result;
-  if (!root || (result && result.funcCode !== 'OK')) {
-    const code = result?.errorCode ?? root?.errorCode;
-    const msg = result?.message ?? root?.message ?? `HTTP ${httpStatus}`;
+  const digest = doc.QueryInvoiceDigestResponse;
+  const root = digest ?? doc.GeneralErrorResponse ?? doc.GeneralExceptionResponse ?? null;
+  // A GeneralExceptionResponse-ban a funcCode/errorCode/message közvetlenül a gyökér alatt van, a többinél a `result` alatt.
+  const status = root?.result ?? root;
+  // Siker csak akkor, ha ez a digest-válasz ÉS a funcCode kifejezetten OK; minden más (hiányzó result is) hiba.
+  if (!digest || status?.funcCode !== 'OK') {
+    const detail = first(first(root?.technicalValidationMessages)?.message ?? root?.technicalValidationMessages);
+    const code = status?.errorCode;
+    const msg = status?.message ?? (typeof detail === 'string' ? detail : null) ?? `HTTP ${httpStatus}`;
     throw new NavError(`NAV hiba${code ? ` (${code})` : ''}: ${msg}`, { code, status: httpStatus });
   }
-  const res = root.invoiceDigestResult ?? {};
+  // Az XSD szerint az eredmény-elem kötelező: OK válasz nélküle nem tekinthető üres találati listának.
+  const res = root.invoiceDigestResult;
+  if (!res || typeof res !== 'object') throw new NavError('A NAV válasza hiányos (nincs invoiceDigestResult)', { status: httpStatus });
   const items = (res.invoiceDigest ?? []).map((d) => {
     const cur = d.currency;
     // A nettó Ft-összeg a mérvadó; ha hiányzik és a számla Ft-os, a devizás mező is Ft.
     let net = num(d.invoiceNetAmountHUF);
     if (Number.isNaN(net) && (cur === 'HUF' || cur === undefined)) net = num(d.invoiceNetAmount);
+    // Hiányzó/értelmezhetetlen összeget nem nullázunk csendben: a szinkron hibával áll le, a hiba látszik a felületen.
+    if (Number.isNaN(net)) throw new NavError(`A(z) ${d.invoiceNumber} számla nettó Ft-összege hiányzik vagy érvénytelen`, { status: httpStatus });
     return {
       invoiceNumber: String(d.invoiceNumber),
       operation: String(d.invoiceOperation),
       issueDate: String(d.invoiceIssueDate),
-      netHuf: Number.isNaN(net) ? 0 : Math.round(net),
+      batchIndex: Number.isInteger(Number(d.batchIndex)) ? Number(d.batchIndex) : 0, // csoportos módosító okirat: egy okirat több számlát módosíthat
+      originalInvoiceNumber: d.originalInvoiceNumber ?? null,
+      netHuf: Math.round(net),
       currency: cur ?? null,
       customer: d.customerName ?? null,
       paymentDate: d.paymentDate ?? null,
@@ -100,6 +114,7 @@ export function createNavClient(cfg, { fetchImpl = fetch, now = () => new Date()
   async function queryDigest({ from, to, page = 1 }) {
     const body = buildDigestRequest(cfg, { from, to, page }, now());
     let res;
+    let text;
     try {
       res = await fetchImpl(`${cfg.baseUrl}/queryInvoiceDigest`, {
         method: 'POST',
@@ -107,10 +122,12 @@ export function createNavClient(cfg, { fetchImpl = fetch, now = () => new Date()
         body,
         signal: AbortSignal.timeout(timeoutMs),
       });
+      text = await res.text(); // a törzs olvasása közbeni megszakadás/időtúllépés is „nem érhető el”
     } catch (e) {
-      throw new NavError(`A NAV nem érhető el: ${e.name === 'TimeoutError' ? 'időtúllépés' : e.message}`);
+      const why = e.name === 'TimeoutError' ? 'időtúllépés' : [e.message, e.cause?.code ?? e.cause?.message].filter(Boolean).join(': ');
+      throw new NavError(`A NAV nem érhető el: ${why}`);
     }
-    return parseDigestResponse(await res.text(), res.status);
+    return parseDigestResponse(text, res.status);
   }
   return { queryDigest, config: { baseUrl: cfg.baseUrl, syncFrom: cfg.syncFrom } };
 }

@@ -19,4 +19,7 @@
 - Az aláírás-számítás a NAV hivatalos mintájával egyező értéket ad (egységteszt). A felhőkörnyezetből a NAV nem érhető el, ezért a valódi API-hívást **még nem próbáltuk éles/teszt adattal**; a kliens mockolt válaszokkal tesztelt. Az első valódi futásnál a hibaüzenet az Adó oldalon látszik.
 - A módosító és stornó okiratok digestjében szereplő összeget az okirat saját eltéréseként kezeljük (a bevétel a számla és az okiratok összege). Valódi adaton érdemes összevetni a NAV felületével.
 - A bevétel a kiállítás szerinti, nem a beérkezett összeg. Ha a könyvelő a beérkezett összegre tér át, ez módosítást igényel (a letöltött adat tartalmazza a `payment_date`-et).
+- Ha a NAV egyetlen tétele értelmezhetetlen (pl. devizás számla Ft-összeg nélkül), a szinkron hibával megáll, és a hiba az Adó oldalon látszik; ez tudatos: inkább látható hiba, mint csendesen hibás bevétel.
+- A letöltés kiállítási dátum szerint megy: egy 45 napnál régebbi dátumú, de később feltöltött okirat kimaradhat (követő feladat: `insDate` alapú lekérdezés).
+- Az adókulcsok nem évhez kötöttek; a más évekre mutatott nézet a mostani értékekkel számol (a felület figyelmeztet).
 - Nem számol bevételi értékhatárral, minimális járulékalappal, kedvezményekkel és több tevékenységi kör különböző költséghányadával.

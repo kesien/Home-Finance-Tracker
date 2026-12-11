@@ -10,6 +10,8 @@ services:
       NAV_SIGN_KEY: ${NAV_SIGN_KEY:-}
       NAV_TAX_NUMBER: ${NAV_TAX_NUMBER:-}
       NAV_SYNC_FROM: ${NAV_SYNC_FROM:-}
+      NAV_BASE_URL: ${NAV_BASE_URL:-} # üresen: éles NAV; teszt: https://api-test.onlineszamla.nav.gov.hu/invoiceService/v3
+      NAV_CONTACT_EMAIL: ${NAV_CONTACT_EMAIL:-}
     ports:
       - "3000:3000"
     healthcheck:
