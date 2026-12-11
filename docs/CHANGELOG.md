@@ -37,3 +37,6 @@
 
 ## 2026-12-04
 - Egyéb költségek: új, szabadon átírható havi egyösszegű kiadás-mező (migrációval); része a kiadásnak és a fennmaradónak, az előrejelzés az átlagával számol; export/import, összehasonlítás és főoldal is tartalmazza.
+
+## 2026-12-11
+- Átalányadó-becslés: NAV Online Számla kapcsolat (kiállított számlák, csak olvasás), Adó oldal (negyedéves járulék, havi szja, félretenni való), beállítható kulcsok és adómentes sáv, 5. séma-migráció.

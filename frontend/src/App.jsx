@@ -5,6 +5,7 @@ import DashboardPage from './pages/DashboardPage.jsx';
 import StatsPage from './pages/StatsPage.jsx';
 import ForecastPage from './pages/ForecastPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
+import TaxPage from './pages/TaxPage.jsx';
 import CategoriesPage from './pages/CategoriesPage.jsx';
 
 const NAV = [
@@ -13,6 +14,7 @@ const NAV = [
   { to: '/honapok', label: 'Hónapok', icon: '☷' },
   { to: '/kategoriak', label: 'Kategóriák', icon: '◔' },
   { to: '/elorejelzes', label: 'Előrejelzés', icon: '↗' },
+  { to: '/ado', label: 'Adó', icon: '％' },
   { to: '/statisztika', label: 'Statisztika', icon: '▥' },
   { to: '/beallitasok', label: 'Beállítások', icon: '⚙' },
 ];
@@ -38,6 +40,7 @@ export default function App() {
             <Route path="/honapok" element={<MonthsPage />} />
             <Route path="/kategoriak" element={<CategoriesPage />} />
             <Route path="/elorejelzes" element={<ForecastPage />} />
+            <Route path="/ado" element={<TaxPage />} />
             <Route path="/statisztika" element={<StatsPage />} />
             <Route path="/beallitasok" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
